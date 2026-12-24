@@ -1,0 +1,17 @@
+# build artefacts
+/dist/
+/bin/
+p2plink
+p2plink.exe
+
+# local secrets and test logs
+secret
+secret.txt
+*.log
+!docs/*.log
+
+# editor / OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
