@@ -6,8 +6,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=nobody
-Group=nogroup
+User=p2plink
+Group=p2plink
 ExecStart=/usr/local/bin/p2plink serve -signal :7788 -relay :7789 -stun :7787 -status 127.0.0.1:7790 -secret-file /etc/p2plink/secret
 Restart=always
 RestartSec=2

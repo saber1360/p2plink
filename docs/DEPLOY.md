@@ -38,10 +38,21 @@ ssh oci 'sudo install -m 0755 /tmp/p2plink /usr/local/bin/p2plink && rm /tmp/p2p
 
 ## 3. 密钥
 
+服务以专用系统用户 `p2plink` 运行，密钥文件对该用户组可读、对其他用户不可读：
+
 ```sh
-ssh oci 'sudo install -d -m 0750 /etc/p2plink && \
-  (sudo test -s /etc/p2plink/secret || openssl rand -hex 32 | sudo tee /etc/p2plink/secret >/dev/null) && \
-  sudo chmod 0600 /etc/p2plink/secret'
+ssh oci 'sudo useradd --system --no-create-home --shell /usr/sbin/nologin p2plink 2>/dev/null || true
+         sudo install -d -m 0750 /etc/p2plink
+         sudo test -s /etc/p2plink/secret || openssl rand -hex 32 | sudo tee /etc/p2plink/secret >/dev/null
+         sudo chgrp p2plink /etc/p2plink /etc/p2plink/secret
+         sudo chmod 0750 /etc/p2plink
+         sudo chmod 0640 /etc/p2plink/secret'
+```
+
+取出来分发给客户端：
+
+```sh
+ssh oci 'sudo cat /etc/p2plink/secret'
 ```
 
 同一个 secret 要分发到所有客户端。它同时用于信令签名和派生会话密钥，泄露等于
@@ -57,8 +68,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=nobody
-Group=nogroup
+User=p2plink
+Group=p2plink
 ExecStart=/usr/local/bin/p2plink serve \
   -signal :7788 -relay :7789 -stun :7787 \
   -status 127.0.0.1:7790 -secret-file /etc/p2plink/secret
@@ -86,13 +97,34 @@ ssh oci 'sudo install -m 0644 /tmp/p2plink.service /etc/systemd/system/p2plink.s
 
 ## 5. 防火墙
 
+主机层（Ubuntu 的 nftables/iptables），最后一条通常是 `reject`：
+
 ```sh
 ssh oci 'sudo iptables -I INPUT -p udp --dport 7787 -j ACCEPT
          sudo iptables -I INPUT -p udp --dport 7788 -j ACCEPT
          sudo iptables -I INPUT -p udp --dport 7789 -j ACCEPT'
 ```
 
-云厂商的安全组 / 网络安全列表里同样要放行这三个 UDP 端口；OCI 默认只开 22。
+**云厂商的入站规则必须单独放行**，这一步在实例内部改不了。OCI 上在
+`VCN → Security Lists（或 NSG）→ Add Ingress Rule` 里加一条：
+
+```
+Stateless: No
+Source:    0.0.0.0/0
+Protocol:  UDP
+Dest Port: 7787-7789
+```
+
+验证方法（在另一台机器上）：
+
+```sh
+./p2plink probe -stun <server-public-ip>:7787
+```
+
+能返回映射地址即为放通。若失败，先在服务器上执行
+`sudo iptables -S INPUT | grep 778` 确认主机层已放行，再用
+`sudo nft list ruleset | grep -E '7787|7788|7789'` 看 nftables 计数器是否递增：
+计数器不动就是云侧没放行，计数器在涨但仍无响应就是服务侧问题。
 
 ## 6. 验收
 
